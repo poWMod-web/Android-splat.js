@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { zipStore } from '../../app/js/zip.js';
+import { zipStore, readZip } from '../../app/js/zip.js';
 import { unpackZipFile, zipEntryKind, datasetFromSelection } from '../../app/js/xr-dataset.js';
+import { captureFileBytes, captureZipBlob } from '../../app/js/xr-ui.js';
 
 const app = readFileSync(new URL('../../app/js/app.js', import.meta.url), 'utf8');
 const appHtml = readFileSync(new URL('../../app/index.html', import.meta.url), 'utf8');
@@ -14,6 +15,27 @@ const transforms = { camera_angle_x: 0.7, frames: ['f0.jpg', 'f1.jpg', 'f2.jpg']
   file_path: p, transform_matrix: I4.map((r, i) => r.map((v, j) => (i === 0 && j === 3 ? k : v))),
 })) };
 const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+const decodedVideoFrame = { name: 'frame_00001.jpg', source: new Blob([fakeJpeg], { type: 'image/jpeg' }), t: 0.5 };
+assert.deepEqual(await captureFileBytes(decodedVideoFrame), fakeJpeg,
+  'capture export should archive the JPEG Blob inside a decoded-video frame record');
+assert.deepEqual(await captureFileBytes(new File([fakeJpeg], 'photo.jpg', { type: 'image/jpeg' })), fakeJpeg,
+  'capture export should continue accepting ordinary photo Files');
+await assert.rejects(captureFileBytes({ name: 'missing.jpg' }), /no exportable image data/,
+  'a corrupt frame record should fail with the affected filename');
+const videoZipBlob = await captureZipBlob({
+  kind: 'video', points: [],
+  files: [1, 2, 3].map((n) => ({
+    name: `frame_${String(n).padStart(5, '0')}.jpg`,
+    source: new Blob([fakeJpeg], { type: 'image/jpeg' }), t: n / 3,
+  })),
+});
+assert.equal(videoZipBlob.type, 'application/zip');
+const videoZipEntries = await readZip(new Uint8Array(await videoZipBlob.arrayBuffer()));
+assert.deepEqual([...videoZipEntries.keys()].filter((name) => /\.jpg$/i.test(name)),
+  ['frame_00001.jpg', 'frame_00002.jpg', 'frame_00003.jpg'],
+  'the exported video capture zip should contain every extracted JPEG frame');
+assert.ok(videoZipEntries.has('capture.json') && videoZipEntries.has('seed_points.json'),
+  'the exported video capture zip should include its capture metadata');
 const capZip = zipStore([
   { name: 'set/f0.jpg', data: fakeJpeg },
   { name: 'set/f1.jpg', data: fakeJpeg },

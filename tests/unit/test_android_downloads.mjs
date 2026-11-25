@@ -15,7 +15,7 @@ assert.ok(existsSync(new URL('models/splat-transform.bundle.mjs', appRoot)),
   'the SOG bundle must remain among the Android-packaged app assets');
 assert.match(app, /await downloadBlob\(S\.plyBlob[\s\S]*?'ply'\)/,
   'PLY export must wait for the native save to complete before reporting success');
-assert.match(xrUi, /return saveBlob\(zipStore\(entries\),[\s\S]*?'application\/zip'\)/,
+assert.match(xrUi, /return saveBlob\(await captureZipBlob\(dataset\),[\s\S]*?'application\/zip'\)/,
   'capture ZIP export must use the same native save flow');
 assert.match(main, /Intent\.ACTION_CREATE_DOCUMENT/,
   'native Android exports should open the system file destination picker');

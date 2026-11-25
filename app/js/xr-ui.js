@@ -73,16 +73,32 @@ export function showXRHelp(reason = '') {
   dialog.querySelector('[data-close]').onclick = () => dialog.close();
 }
 
-export async function exportCapture(dataset) {
+/** Resolve both intake Files and decoded-video frame records. Video extraction
+ * intentionally keeps each JPEG under `source` ({ name, source: Blob }) so the
+ * decoder can carry timestamps/metadata beside it; capture export must archive
+ * that Blob rather than assuming every frame record is itself a File. */
+export async function captureFileBytes(file) {
+  const source = file?.source || file?.blob || file;
+  if (!source || typeof source.arrayBuffer !== 'function') {
+    throw new Error(`Frame ${file?.name || '(unnamed)'} has no exportable image data.`);
+  }
+  return new Uint8Array(await source.arrayBuffer());
+}
+
+export async function captureZipBlob(dataset) {
   validateDataset(dataset);
   const encode = (value) => new TextEncoder().encode(JSON.stringify(value, null, 2));
   const entries = [];
-  for (const file of dataset.files) entries.push({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) });
+  for (const file of dataset.files) entries.push({ name: file.name, data: await captureFileBytes(file) });
   if (dataset.transforms) entries.push({ name: dataset.transforms.frames ? 'transforms.json' : 'cameras.json', data: encode(dataset.transforms) });
   entries.push({ name: 'seed_points.json', data: encode({ points: dataset.points || [], pointsByFrame: dataset.pointsByFrame || null }) });
   entries.push({ name: 'capture.json', data: encode({ ...dataset.metadata, frames: dataset.files.length, coordinateConvention: 'WebXR local world, meters; transforms camera-to-world OpenGL; seeds in the same world', measuredSeeds: measuredSeeds(dataset).length }) });
   entries.push({ name: 'README.txt', data: new TextEncoder().encode('SplatXR capture dataset\n\nUnzip this archive. In SplatXR, choose all photos and the camera JSON together, plus seed_points.json and optionally capture.json. Known camera poses bypass the camera solve. Do not crop, rotate or mirror photos independently of their intrinsics. Measured seed points are optional; an orbit is needed for random-volume initialization if none are present. All capture files stay on your device unless you choose to share them.\n') });
-  return saveBlob(zipStore(entries), `splatxr-capture-${Date.now()}.zip`, 'application/zip');
+  return zipStore(entries);
+}
+
+export async function exportCapture(dataset) {
+  return saveBlob(await captureZipBlob(dataset), `splatxr-capture-${Date.now()}.zip`, 'application/zip');
 }
 
 export function reviewCapture(dataset) {
